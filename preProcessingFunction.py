@@ -9,6 +9,9 @@ def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, s
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     # read TOTAL frames in video
     total_frame = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+
+    # [(video frame), (video frame)], (video frame)
+
     #close video
     cap.release()
     # seconds -> frame steps
@@ -24,9 +27,13 @@ def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, s
 
     #Find NMMs
     for elem in root.iter("NON_MANUAL"):
-        label = elem.attrib.get("label", "unknown")
-        start_frame = int(elem.attrib["start_frame"])
-        end_frame = int(elem.attrib["end_frame"])
+        # label = elem.attrib.get("LABEL", "unknown")
+        label = "unknown"
+        for elem_label in elem.iter("LABEL"):
+            if elem_label.text is not None:
+                label = elem_label.text
+        start_frame = int(elem.attrib["START_FRAME"])
+        end_frame = int(elem.attrib["END_FRAME"])
 
         #keep and add valid intervals
         if end_frame > start_frame:

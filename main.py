@@ -6,6 +6,8 @@ from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 from scipy.spatial.transform import Rotation
 
+from preProcessingFunction import preProcessing
+
 
 def extract_nmm_features(video_path: str, model_path: str = "face_landmarker.task") -> np.ndarray:
     # Configure FaceLandmarker for video
@@ -94,3 +96,15 @@ def extract_nmm_features(video_path: str, model_path: str = "face_landmarker.tas
     # Concatenate 58 (static) + 58 (deltas) + 1 (flag)
     final_vector = np.concatenate([features, deltas, detected_flag], axis=1)
     return final_vector
+
+if __name__ == "__main__":
+    video_path: str = "1-Introduction-SD.mov"
+    xml_path: str = "xml_extract_1-Ben-Introduction_32.xml"
+    pre_processing_output = preProcessing(video_path, xml_path)
+
+    for nmm in pre_processing_output:
+        print(nmm)
+
+    print(pre_processing_output[0])
+
+    assert pre_processing_output[0] == ('1-Introduction-SD.mov', 109, 124, "'head pos: tilt fr/bk'", True)
