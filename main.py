@@ -60,7 +60,7 @@ def extract_nmm_features(video_path: str, model_path: str = "face_landmarker.tas
             # Track whether face was detected for frame
             face_detected.append(0.0)
 
-        frame_idx += 1
+        frame_index += 1
 
     cap.release()
     detector.close()
