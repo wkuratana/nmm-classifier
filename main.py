@@ -2,33 +2,38 @@
 import cv2
 import mediapipe as mp
 import numpy as np
+from padding import pad_span_feature_matrix
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
+from mediapipe.tasks.python.vision.face_landmarker import (
+    FaceLandmarker,
+    FaceLandmarkerResult,
+)
 from scipy.spatial.transform import Rotation
-
 from preProcessingFunction import preProcessing
 
+TARGET_FRAMES = 60
+FPS = 30
+NUM_BASE_FEATURES = 58
+NUM_TOTAL_FEATURES = 117  # 58 static + 58 deltas + 1 detected_flag
 
-def extract_nmm_features(video_path: str, model_path: str = "face_landmarker.task") -> np.ndarray:
-    # Configure FaceLandmarker for video
-    base_options = python.BaseOptions(model_asset_path=model_path)
-    options = vision.FaceLandmarkerOptions(
-        base_options=base_options,
-        running_mode=vision.RunningMode.VIDEO,
-        output_face_blendshapes=True,
-        output_facial_transformation_matrixes=True,
-        num_faces=1,
-    )
-    detector = vision.FaceLandmarker.create_from_options(options)
 
+# For a frame
+def extract_nmm_features(
+    video_path: str, 
+    detector: FaceLandmarker,
+    start_frame: int,
+    end_frame: int,
+    # model_path: str = "face_landmarker.task",
+) -> np.ndarray:
     cap = cv2.VideoCapture(video_path)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
 
     raw_features = []  # For 58-dim vectors (or NaNs if face missing)
     face_detected = []  # 1.0 or 0.0
 
-    frame_index = 0
-    while cap.isOpened():
+    frame_index = start_frame
+    while cap.isOpened() and frame_index < end_frame:
         ret, frame = cap.read()
         if not ret:
             break
@@ -97,14 +102,64 @@ def extract_nmm_features(video_path: str, model_path: str = "face_landmarker.tas
     final_vector = np.concatenate([features, deltas, detected_flag], axis=1)
     return final_vector
 
+def extract_features_for_span(
+    span: tuple[str, int, int, str | None, str | None, bool],
+    detector: FaceLandmarker,
+) -> tuple[np.ndarray, str | None, str | None]:
+    '''
+    Returns a numpy array that is of dimensions:
+    `(num features = 117) x (num frames = 60)`
+
+    Number of frames will always be 60. If a smaller span is passed, then it
+    is front-padded. Add returned tuples to list.
+    '''
+    video_path: str = span[0]
+    start_frame: int = span[1]
+    end_frame: int = span[2]
+    label: str | None = span[3]
+    value: str | None = span[4]
+    should_pad: bool = span[5]
+    span_features = extract_nmm_features(
+        video_path=video_path,
+        detector=detector,
+        start_frame=start_frame,
+        end_frame=end_frame,
+    )
+    
+    final_117_x_60: np.ndarray
+
+    # Front-pad if bool is True (or enforce 60 frames) and transpose → (117, 60)
+    if should_pad or span_features.shape[0] != TARGET_FRAMES:
+        print(should_pad)
+        print(span_features.shape)
+        final_117_x_60 = pad_span_feature_matrix(span_features, FPS)
+    else:
+        final_117_x_60 = span_features.T.astype(np.float32)
+
+    print(final_117_x_60.shape)
+
+    return final_117_x_60, label, value
+
 if __name__ == "__main__":
     video_path: str = "1-Introduction-SD.mov"
     xml_path: str = "xml_extract_1-Ben-Introduction_32.xml"
+    model_path: str = "face_landmarker.task"
     pre_processing_output = preProcessing(video_path, xml_path)
 
-    for nmm in pre_processing_output:
-        print(nmm)
+    # Collect (features, label) tuple for every span 
+    base_options = python.BaseOptions(model_asset_path=model_path)
+    options = vision.FaceLandmarkerOptions(
+        base_options=base_options,
+        running_mode=vision.RunningMode.VIDEO,
+        output_face_blendshapes=True,
+        output_facial_transformation_matrixes=True,
+        num_faces=1,
+    )
+    detector = vision.FaceLandmarker.create_from_options(options)
 
-    print(pre_processing_output[0])
+    # for nmm in pre_processing_output:
+    #     span_features_label_value = extract_features_for_span(nmm, detector)
+    #     print(span_features_label_value)
 
-    assert pre_processing_output[0] == ('1-Introduction-SD.mov', 109, 124, "'head pos: tilt fr/bk'", True)
+    random_test = pre_processing_output[15]
+    print(extract_features_for_span(random_test, detector))
