@@ -4,7 +4,7 @@ import os
 import mediapipe as mp
 import numpy as np
 from padding import pad_span_feature_matrix
-from validation import validate_features, validate_span_features
+from validation import validate_span_features
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 from mediapipe.tasks.python.vision.face_landmarker import (
