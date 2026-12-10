@@ -1,8 +1,10 @@
 # Imports
 import cv2
+import os
 import mediapipe as mp
 import numpy as np
 from padding import pad_span_feature_matrix
+from validation import validate_features, validate_span_features
 from mediapipe.tasks import python
 from mediapipe.tasks.python import vision
 from mediapipe.tasks.python.vision.face_landmarker import (
@@ -24,9 +26,9 @@ def extract_nmm_features(
     detector: FaceLandmarker,
     start_frame: int,
     end_frame: int,
-    # model_path: str = "face_landmarker.task",
 ) -> np.ndarray:
     cap = cv2.VideoCapture(video_path)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
 
     raw_features = []  # For 58-dim vectors (or NaNs if face missing)
@@ -70,8 +72,6 @@ def extract_nmm_features(
         frame_index += 1
 
     cap.release()
-    detector.close()
-
     # Convert list of arrays for each frame to a single array where every row is a frame
     features = np.array(raw_features, dtype=np.float32)
     # Turn list of face detections bools (1s and 0s) to a 2D column vector for easy appending to ↑
@@ -141,8 +141,8 @@ def extract_features_for_span(
     return final_117_x_60, label, value
 
 if __name__ == "__main__":
-    video_path: str = "1-Introduction-SD.mov"
-    xml_path: str = "xml_extract_1-Ben-Introduction_32.xml"
+    video_path: str = os.path.join("data", "1-Introduction-SD.mov")
+    xml_path: str = os.path.join("data", "xml_extract_1-Ben-Introduction_32.xml")
     model_path: str = "face_landmarker.task"
     pre_processing_output = preProcessing(video_path, xml_path)
 
@@ -162,4 +162,8 @@ if __name__ == "__main__":
     #     print(span_features_label_value)
 
     random_test = pre_processing_output[15]
-    print(extract_features_for_span(random_test, detector))
+    random_output = extract_features_for_span(random_test, detector)
+
+    validate_span_features(random_output[0], random_output[1])
+
+    detector.close()
