@@ -1,8 +1,11 @@
 import xml.etree.ElementTree as ET
 import cv2
+import numpy as np
+import mediapipe as mp
+from mediapipe.tasks import python
+from mediapipe.tasks.python import vision
 
 def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, str | None, bool]]:
-
     #open video file
     cap = cv2.VideoCapture(video_path)
     #read frames/second
@@ -175,3 +178,44 @@ def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, s
 #helper function for repetetive code
 def helper_function():
     return
+
+'''
+Returns a numpy array that is of dimensions:
+`(num features = 117) x (num frames = 60)`
+
+Number of frames will always be 60. If a smaller span is passed, then it
+is front-padded. Add returned tuples to list.
+'''
+def extract_features_for_span(span: tuple[str, int, int, str, bool]) -> tuple[np.ndarray, str]:
+    video_path: str = span[0]
+    start_frame: int = span[1]
+    end_frame: int = span[2]
+    # Open video
+    cap = cv2.VideoCapture(video_path)
+    # load video from start frame to end frame
+    cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)  # Start frame in span tuple
+    
+    current_frame = start_frame
+    while current_frame <= end_frame:
+        ret, frame = cap.read()
+    
+        # Break if the video ends before reaching end_frame
+        if not ret:
+            break
+
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
+        timestamp_ms = int((current_frame / 30) * 1000)  # Hardcoding fps
+        
+
+        # --- Process your frame here ---
+        cv2.imshow("Video Segment", frame)            
+        current_frame += 1
+
+    cap.release()
+    # if bool is True, then pass to padding function and reassign span to output
+    # give to extra_nmm_function
+    # return tuple(features array, span[3]) 
+    pass
+
+def export_span_features(span_features: list[tuple[np.ndarray, str]]):
