@@ -104,7 +104,8 @@ def extract_nmm_features(
 
 def extract_features_for_span(
     span: tuple[str, int, int, str | None, str | None, bool],
-    detector: FaceLandmarker,
+    # detector: FaceLandmarker,
+    options
 ) -> tuple[np.ndarray, str | None, str | None]:
     '''
     Returns a numpy array that is of dimensions:
@@ -113,6 +114,7 @@ def extract_features_for_span(
     Number of frames will always be 60. If a smaller span is passed, then it
     is front-padded. Add returned tuples to list.
     '''
+    detector = vision.FaceLandmarker.create_from_options(options)
     video_path: str = span[0]
     start_frame: int = span[1]
     end_frame: int = span[2]
@@ -140,6 +142,7 @@ def extract_features_for_span(
 
     return final_117_x_60, label, value
 
+
 if __name__ == "__main__":
     video_path: str = os.path.join("data", "1-Introduction-SD.mov")
     xml_path: str = os.path.join("data", "xml_extract_1-Ben-Introduction_32.xml")
@@ -155,15 +158,17 @@ if __name__ == "__main__":
         output_facial_transformation_matrixes=True,
         num_faces=1,
     )
-    detector = vision.FaceLandmarker.create_from_options(options)
+    # detector = vision.FaceLandmarker.create_from_options(options)
 
-    # for nmm in pre_processing_output:
-    #     span_features_label_value = extract_features_for_span(nmm, detector)
-    #     print(span_features_label_value)
+    for nmm in pre_processing_output:
+        # span_features_label_value = extract_features_for_span(nmm, detector)
+        span_features_label_value = extract_features_for_span(nmm, options)
+        validate_span_features(span_features_label_value[0], span_features_label_value[1])
+        print(span_features_label_value)
 
-    random_test = pre_processing_output[15]
-    random_output = extract_features_for_span(random_test, detector)
+    # random_test = pre_processing_output[15]
+    # random_output = extract_features_for_span(random_test, detector)
 
-    validate_span_features(random_output[0], random_output[1])
+    # validate_span_features(random_output[0], random_output[1])
 
-    detector.close()
+    # detector.close()
