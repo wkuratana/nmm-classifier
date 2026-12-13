@@ -1,18 +1,13 @@
 import xml.etree.ElementTree as ET
 import cv2
 import numpy as np
-import mediapipe as mp
-from mediapipe.tasks import python
-from mediapipe.tasks.python import vision
-from mediapipe.tasks.python.vision.face_landmarker import (
-    FaceLandmarker,
-    FaceLandmarkerResult,
-)
 
-def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, str | None, str | None, bool]]:
+def pre_processing(video_path: str, xml_path: str) -> list[tuple[str, int, int, str | None, str | None, bool]]:
 
     #open video file
     cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        raise RuntimeError(f"Could not open video: {video_path}")
     #read frames/second
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     # read TOTAL frames in video
@@ -37,13 +32,13 @@ def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, s
         label = "unknown"
         for elem_label in elem.iter("LABEL"):
             if elem_label.text is not None:
-                label = elem_label.text
+                label = elem_label.text.strip()
         value  = "unknown"
         for elem_value in elem.iter("VALUE"):
             if elem_value.text is not None:
-                value = elem_value.text
-        start_frame = int(elem.attrib["START_FRAME"])
-        end_frame = int(elem.attrib["END_FRAME"])
+                value = elem_value.text.strip()
+        start_frame = max(0, int(elem.attrib["START_FRAME"]))
+        end_frame = min(total_frame, int(elem.attrib["END_FRAME"]))
 
 
         #keep and add valid intervals
@@ -77,12 +72,12 @@ def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, s
             cur_start_frame = cur_start_frame + window_frames
         # make variable for leftover frames that are less than 2 seconds (cur start frame to end frame of nmm)
         leftover_frames = nmm_end - cur_start_frame
-        # if we have no leftover frames:
-        if leftover_frames:
-            #set padding needed to true
+        # Keep standalone short NMMs (< 2s) or trailing leftovers that meet a 1-second minimum threshold
+        if leftover_frames > 0 and (cur_start_frame == marker or leftover_frames >= min_frames):
             needs_padding = True
-            #add to list 
-            nmm_spliced_frame_intervals.append((video_path, cur_start_frame, nmm_end, marker_label, marker_value, needs_padding))
+            nmm_spliced_frame_intervals.append(
+                (video_path, cur_start_frame, nmm_end, marker_label, marker_value, needs_padding)
+            )
     #starting at zero
     check = 0
     # initialize empty list of tuples of info for gaps
@@ -111,23 +106,23 @@ def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, s
                     splice_end = cur_start_frame + window_frames
 
                     # Don't add spans of black frames to span list
-                    check_frame = splice_end - 20  # Look at frame inside of span
+                    check_frame = (cur_start_frame + splice_end) // 2
                     if not is_frame_black(cap, check_frame):
                         #add 2 second gap splice to list of gaps with current start frame and splce end
                         gap_unlabeled_intervals.append((video_path, cur_start_frame, splice_end, marker_label, marker_value, needs_padding))
-                        # update current start frame + 2 seconds
-                        cur_start_frame = cur_start_frame + window_frames
+                    # update current start frame + 2 seconds
+                    cur_start_frame = cur_start_frame + window_frames
             # calculate leftover gap frames 
             leftover_frames = gap_end - cur_start_frame
-            # if there is no leftover gap frames
-            if leftover_frames:
-                #padding is needed
+            # Only keep leftovers that meet the 1-second minimum threshold
+            if leftover_frames >= min_frames:
                 needs_padding = True
-                #add interval to list of gap intervals with info
                 # Don't add spans of black frames to span list
-                check_frame = splice_end - 20  # Look at frame inside of span
+                check_frame = (cur_start_frame + gap_end) // 2
                 if not is_frame_black(cap, check_frame):
-                    gap_unlabeled_intervals.append((video_path, cur_start_frame, gap_end, marker_label, marker_value, needs_padding))
+                    gap_unlabeled_intervals.append(
+                        (video_path, cur_start_frame, gap_end, marker_label, marker_value, needs_padding)
+                    )
             #update our checkpoint to be the start frame of this nmm
             check = current_start
         #update check based on whwther the checkpoint or end fram is greater (if next nmm starts before this end frame we have an overlap)
@@ -148,20 +143,22 @@ def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, s
             splice_end = cur_start_frame + window_frames
             #add gap interval to list of gaps
             # Don't add spans of black frames to span list
-            check_frame = splice_end - 20  # Look at frame inside of span
+            check_frame = (cur_start_frame + splice_end) // 2  # Look at frame inside of span
             if not is_frame_black(cap, check_frame):
-                gap_unlabeled_intervals.append((video_path, cur_start_frame, splice_end, marker_label, marker_value, needs_padding))
+                gap_unlabeled_intervals.append(
+                    (video_path, cur_start_frame, splice_end, marker_label, marker_value, needs_padding)
+                )
             # update current start frame to + 2 seconds for next interval calculation
             cur_start_frame = cur_start_frame + window_frames
         #calculate leftover frames
         leftover_frames = gap_end - cur_start_frame
-        #if we have no leftovers
-        if leftover_frames:
+        # Only keep leftovers that meet the 1-second minimum threshold
+        if leftover_frames >= min_frames:
             #we need padding
             needs_padding = True
             #add gap to list of gap intervals
             # Don't add spans of black frames to span list
-            check_frame = splice_end - 20  # Look at frame inside of span
+            check_frame = (cur_start_frame + gap_end) // 2  # Look at frame inside of span
             if not is_frame_black(cap, check_frame):
                 gap_unlabeled_intervals.append((video_path, cur_start_frame, gap_end, marker_label, marker_value, needs_padding))
     #combine nmm info and gap info
@@ -175,19 +172,17 @@ def preProcessing(video_path: str, xml_path: str) -> list[tuple[str, int, int, s
     #return all our intervals
     return all_spans
 
-def is_frame_black(cap, check_frame, threshold=10) -> bool:
+def is_frame_black(cap, check_frame, threshold=10.0) -> bool:
     '''
     Returns true if the frame is black
     '''
-    # TODO: Add gap black screen logic
-    
     cap.set(cv2.CAP_PROP_POS_FRAMES, check_frame)
     ret, frame = cap.read()
 
-    # Verify the frame was read successfully
+    # Treat unreadable trailing frames as black so skipped
     if not ret or frame is None:
-        raise ValueError(f"Could not read frame at index {check_frame}.")
+        return True
 
-    # Convert to grayscale and check average brightness
+    # Convert to grayscale and check avg brightness (0–255)
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    return np.mean(gray) < threshold  # Low threshold on scale of 0 to 255
+    return float(np.mean(gray)) < threshold
