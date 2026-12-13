@@ -221,3 +221,6 @@ __marimo__/
 
 # Local data
 data/
+testing/
+training/
+validating

@@ -2,7 +2,7 @@ import numpy as np
 
 def validate_span_features(
     arr: np.ndarray,
-    label: str | None = None,
+    label: str | list[tuple[str, str]] | None = None,
     padding_mask: np.ndarray | None = None,
 ):
     # Shape & finiteness
@@ -23,11 +23,9 @@ def validate_span_features(
     assert (blendshapes >= 0.0).all() and (blendshapes <= 1.0).all(), "Blendshapes out of [0, 1]"
     assert np.isin(detected, [0.0, 1.0]).all(), "detected_flag must be binary"
 
-    # Head-pose centering check (on detected frames only)
-    det_mask = detected == 1.0
-    if det_mask.any():
-        med_pose = np.median(pose[:, det_mask], axis=1)
-        assert np.allclose(med_pose, 0.0, atol=1e-4), f"Pose not centered: {med_pose}"
+    # Head-pose sanity check (video-level centered, so span medians can be non-zero)
+    rot_euler = pose[0:3, :]
+    assert (np.abs(rot_euler) <= 2 * np.pi + 1e-3).all(), "Head rotation out of expected radian bounds"
 
     # Detection rate warning (for occluded/failed tracking spans on real frames only)
     if padding_mask is not None:
