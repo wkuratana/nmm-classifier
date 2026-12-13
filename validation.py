@@ -1,5 +1,4 @@
 import numpy as np
-from main import extract_nmm_features
 
 def validate_span_features(arr: np.ndarray, label: str | None = None):
     # Shape & finiteness
