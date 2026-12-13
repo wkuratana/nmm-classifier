@@ -1,6 +1,7 @@
 # Imports
 import cv2
 import os
+import re
 import mediapipe as mp
 import numpy as np
 from padding import pad_span_feature_matrix
@@ -182,11 +183,27 @@ def extract_features_for_span(
     return final_117_x_60, padding_mask, label, value
 
 
-def find_matching_xml(video_filename: str, xml_dir: str) -> str:
-    '''
-    Finds the XML file in `xml_dir` corresponding to `video_filename`.
-    '''
-    pass
+def find_matching_xml(folder_name: str, xml_dir: str) -> str:
+    """
+    Matches a video folder to its XML file in `xml_dir`.
+    """
+    session_id = folder_name.removeprefix("video_")
+    pattern = re.compile(
+        rf"^(?:xml_extract_)?{re.escape(session_id)}(?:_\d+)?\.xml$",
+        re.IGNORECASE,
+    )
+
+    candidates = [
+        f for f in os.listdir(xml_dir)
+        if pattern.match(f) and os.path.isfile(os.path.join(xml_dir, f))
+    ]
+    if len(candidates) == 1:
+        return os.path.join(xml_dir, candidates[0])
+
+    raise FileNotFoundError(
+        f"Expected 1 matching XML for '{folder_name}' (session_id='{session_id}') "
+        f"in '{xml_dir}', found {len(candidates)}: {candidates}"
+    )
 
 
 def build_dataset_from_folder(
@@ -203,43 +220,50 @@ def build_dataset_from_folder(
     videos_dir = os.path.join(split_folder, "videos")
     xml_dir = os.path.join(split_folder, "xml")
 
-    # Sort
-    video_files = sorted(
+    video_folders = sorted(
         f for f in os.listdir(videos_dir)
-        if f.lower().endswith(VIDEO_EXTENSIONS)
+        if os.path.isdir(os.path.join(videos_dir, f))
     )
 
     all_features: list[np.ndarray] = []
     all_masks: list[np.ndarray] = []
     all_labels: list[tuple[str, str | None]] = []
 
-    for video_file in video_files:
-        video_path = os.path.join(videos_dir, video_file)
-        xml_path = find_matching_xml(video_file, xml_dir)  # TODO: Implement
-        pre_processing_output = pre_processing(video_path, xml_path)
+    # Videos are in unique subfolders
+    for video_folder in video_folders:
+        folder_path = os.path.join(videos_dir, video_folder)
+        xml_path = find_matching_xml(video_folder, xml_dir)
 
-        # Extract all frames once per video, then slice spans in memory
-        video_raw_features, video_face_detected, fps = extract_video_raw_features(
-            video_path, options
+        video_files = sorted(
+            f for f in os.listdir(folder_path)
+            if f.lower().endswith(VIDEO_EXTENSIONS)
         )
+        for video_file in video_files:
+            video_path = os.path.join(folder_path, video_file)
+            pre_processing_output = pre_processing(video_path, xml_path)
 
-        for nmm in pre_processing_output:
-            span_result = extract_features_for_span(
-                nmm, video_raw_features, video_face_detected, fps
+            # Extract all frames once per video, then slice spans in memory
+            video_raw_features, video_face_detected, fps = extract_video_raw_features(
+                video_path, options
             )
-            if span_result is None:
-                continue
 
-            features_117_x_60, padding_mask, label, value = span_result
-            validate_span_features(features_117_x_60, label, padding_mask)
+            for nmm in pre_processing_output:
+                span_result = extract_features_for_span(
+                    nmm, video_raw_features, video_face_detected, fps
+                )
+                if span_result is None:
+                    continue
 
-            # Map unlabeled gap spans (None) to explicit background label
-            clean_label = label if label is not None else NO_NMM_LABEL
-            all_features.append(features_117_x_60)
-            all_masks.append(padding_mask)
-            all_labels.append((clean_label, value))
+                features_117_x_60, padding_mask, label, value = span_result
+                validate_span_features(features_117_x_60, label, padding_mask)
 
-    if len(all_features) == 0:
+                # Map unlabeled gap spans (None) to explicit background label
+                clean_label = label if label is not None else NO_NMM_LABEL
+                all_features.append(features_117_x_60)
+                all_masks.append(padding_mask)
+                all_labels.append((clean_label, value))
+
+    if not all_features:
         return (
             np.zeros((0, NUM_TOTAL_FEATURES, TARGET_FRAMES), dtype=np.float32),
             np.zeros((0, TARGET_FRAMES), dtype=bool),
